@@ -85,18 +85,7 @@ func (q *UploadTaskQuery) GenerateResponse(data interface{}) paradigm.Response {
 	result["fileupload"] = true
 	result["filename"] = fileName
 
-	datasetType := ""
-
-	switch task.Model {
-	case paradigm.FINKAN:
-		datasetType = "表格数据"
-	case paradigm.ABM:
-		datasetType = "时序数据"
-	case paradigm.BAED:
-		datasetType = "图数据"
-	default:
-		break
-	}
+	datasetType := paradigm.GetModelDatasetType(task.Model)
 
 	purpose := q.request.Purpose
 	if purpose == "" {
@@ -267,6 +256,7 @@ func (q *SynthTaskQuery) GenerateResponse(data interface{}) paradigm.Response {
 		taskInfo["process"] = task.Process
 		taskInfo["status"] = task.Status
 		taskInfo["model"] = paradigm.ModelTypeToString(task.Model)
+		taskInfo["dataset"] = task.GetDataset()
 		taskInfo["startTime"] = paradigm.TimeFormat(task.StartTime)
 		if task.Status == paradigm.Finished {
 			taskInfo["endTime"] = paradigm.TimeFormat(task.EndTime)
@@ -335,13 +325,11 @@ func (q *SynthTaskQuery) ParseRawDataFromHttpEngine(rawData map[interface{}]inte
 		filters.Status = &parsed
 	}
 	if value := values["model"]; value != "" {
-		switch strings.ToUpper(value) {
-		case "CTGAN", "BAED", "FINKAN", "ABM", "ABM_V2":
-			model := paradigm.NameToModelType(strings.ToUpper(value))
-			filters.Model = &model
-		default:
+		model, ok := paradigm.TryNameToModelType(value)
+		if !ok {
 			return false
 		}
+		filters.Model = &model
 	}
 	for key, target := range map[string]**time.Time{"startDate": &filters.StartDate, "endDate": &filters.EndDate} {
 		if value := values[key]; value != "" {

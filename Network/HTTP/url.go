@@ -52,12 +52,23 @@ const (
 	ABM_PARAMETERS_REFRESH
 	LATEST_MARKET_TASK
 	DEFAULT_MARKET_TASK
+	MODEL_CONFIGS
 )
 
 func (e *HttpEngine) SupportUrl() []HttpServiceEnum {
-	return []HttpServiceEnum{INIT_TASK, ORACLE_QUERY, BLOCKCHAIN_QUERY, DATASYNTH_QUERY, COLLECT_TASK, UPLOAD_TASK, EXECUTION_LOG, EXECUTION_LOG_TASK, CREATE_SIM_TASK, ANALYZED_STOCKS, LATEST_MARKET_TASK, DEFAULT_MARKET_TASK, ABM_PARAMETERS, ORDER_DYNAMICS, PRICE_SYNTH_DOWNLOAD, PRICE_SYNTH, CRASH_RISK, INVESTOR_COMP, PERF_COMPARISON, PLATFORM_TASK_DOWNLOAD, ABM_PARAMETERS_REFRESH}
+	return []HttpServiceEnum{INIT_TASK, ORACLE_QUERY, BLOCKCHAIN_QUERY, DATASYNTH_QUERY, COLLECT_TASK, UPLOAD_TASK, EXECUTION_LOG, EXECUTION_LOG_TASK, CREATE_SIM_TASK, ANALYZED_STOCKS, LATEST_MARKET_TASK, DEFAULT_MARKET_TASK, ABM_PARAMETERS, ORDER_DYNAMICS, PRICE_SYNTH_DOWNLOAD, PRICE_SYNTH, CRASH_RISK, INVESTOR_COMP, PERF_COMPARISON, PLATFORM_TASK_DOWNLOAD, ABM_PARAMETERS_REFRESH, MODEL_CONFIGS}
 }
 func (e *HttpEngine) HandleGET(c *gin.Context) {
+	if strings.EqualFold(strings.TrimSpace(c.Query("query")), "ModelConfigQuery") {
+		c.JSON(http.StatusOK, paradigm.HttpResponse{
+			Message: "Query Model Configs Successfully",
+			Code:    "OK",
+			Data: map[string]interface{}{
+				"models": paradigm.GetAllModelConfigs(),
+			},
+		})
+		return
+	}
 	var requestBody Query.HttpOracleQueryRequest
 	// 解析请求体中的 JSON 数据
 
@@ -245,7 +256,7 @@ func selectDefaultLatestMarketSubTask(tasks []paradigm.Task) *paradigm.Task {
 	candidates := make([]*paradigm.Task, 0, len(tasks))
 	for i := range tasks {
 		task := &tasks[i]
-		if task.Status != paradigm.Finished || task.Model != paradigm.ABM_V2 {
+		if task.Status != paradigm.Finished || !paradigm.IsPlatformSimModel(task.Model) {
 			continue
 		}
 		if strings.TrimSpace(abm.ExtractTaskStockCode(task)) == "" {
@@ -290,6 +301,27 @@ func (e *HttpEngine) GetHttpService(service HttpServiceEnum) (*HttpService, erro
 					return
 				}
 
+				modelType, ok := paradigm.TryNameToModelType(requestBody.Model)
+				if !ok {
+					c.JSON(http.StatusBadRequest, paradigm.HttpResponse{
+						Message: fmt.Sprintf("Unsupported or unconfigured model: %s", requestBody.Model),
+						Code:    "ERROR",
+						Data:    nil,
+					})
+					return
+				}
+
+				mergedParams, paramErr := paradigm.MergeAndValidateModelParams(modelType, requestBody.Params)
+				if paramErr != nil {
+					c.JSON(http.StatusBadRequest, paradigm.HttpResponse{
+						Message: paramErr.Error(),
+						Code:    "ERROR",
+						Data:    nil,
+					})
+					return
+				}
+				requestBody.Params = mergedParams
+
 				e.taskIDConsumer <- 1        // 获取ID
 				taskID := <-e.taskIDProvider // 这里要阻塞
 
@@ -301,7 +333,7 @@ func (e *HttpEngine) GetHttpService(service HttpServiceEnum) (*HttpService, erro
 				task := paradigm.NewTask(
 					taskID,
 					requestBody.Name,
-					paradigm.NameToModelType(requestBody.Model),
+					modelType,
 					requestBody.SlotSize,
 					requestBody.Params,
 					requestBody.Size,
@@ -448,6 +480,20 @@ func (e *HttpEngine) GetHttpService(service HttpServiceEnum) (*HttpService, erro
 					return
 				}
 
+				simModel, ok := paradigm.GetDefaultPlatformSimModel()
+				if !ok {
+					c.JSON(http.StatusInternalServerError, paradigm.HttpResponse{
+						Message: "未在 config.json 中配置平台推演模型 (isPlatformSim=true)",
+						Code:    "E100020",
+						Data:    false,
+					})
+					return
+				}
+				simOutputType, err := paradigm.GetModelOutputType(simModel)
+				if err != nil {
+					simOutputType = paradigm.DATAFRAME
+				}
+
 				// 生成ID
 				taskID, _ := e.dbService.GetNextPlatformTaskID()
 
@@ -457,18 +503,18 @@ func (e *HttpEngine) GetHttpService(service HttpServiceEnum) (*HttpService, erro
 					stockCode := abm.NormalizeStockCode(stringifyTaskParam(raw["stockCode"]))
 					if !isScheduled && !abm.IsStockSupportedByIndex(stockCode) {
 						c.JSON(http.StatusBadRequest, paradigm.HttpResponse{
-							Message: fmt.Sprintf("ABM_V2 参数错误: stockCode %s is not supported because input csv is missing", stockCode),
+							Message: fmt.Sprintf("平台推演参数错误: stockCode %s is not supported because input csv is missing", stockCode),
 							Code:    "E100019",
 							Data:    false,
 						})
 						return
 					}
-					// ABM_V2 不在创建阶段预分配节点；Scheduler 每轮根据 Monitor 当前负载动态选择节点。
+					// 单节点推演模型不在创建阶段预分配节点；Scheduler 每轮根据 Monitor 当前负载动态选择节点。
 					// 最终产出节点以 slots 表中 Finished slot 的 node_id 为准，供分析接口定位。
 					taskParams, err := abm.BuildV2TaskParamsWithConfig(raw, -1, &e.config)
 					if err != nil {
 						c.JSON(http.StatusBadRequest, paradigm.HttpResponse{
-							Message: "ABM_V2 参数错误: " + err.Error(),
+							Message: "平台推演参数错误: " + err.Error(),
 							Code:    "E100002",
 							Data:    false,
 						})
@@ -480,11 +526,11 @@ func (e *HttpEngine) GetHttpService(service HttpServiceEnum) (*HttpService, erro
 						Sign:        fmt.Sprintf("SubTask-%s-%s", taskID, taskParams["stockCode"]),
 						Name:        fmt.Sprintf("%s推演", taskParams["stockName"]),
 						Slot:        1,
-						Model:       paradigm.ABM_V2,
+						Model:       simModel,
 						Params:      taskParams,
 						Size:        taskSize,
 						Process:     0,
-						OutputType:  paradigm.DATAFRAME,
+						OutputType:  simOutputType,
 						Schedules:   make([]*paradigm.SynthTaskSchedule, 0),
 						ScheduleMap: make(map[paradigm.ScheduleHash]int),
 						Status:      paradigm.Processing,
@@ -519,7 +565,7 @@ func (e *HttpEngine) GetHttpService(service HttpServiceEnum) (*HttpService, erro
 					}
 				}
 
-				err := e.dbService.SetPlatformTask(platformTask)
+				err = e.dbService.SetPlatformTask(platformTask)
 				if err != nil {
 					c.JSON(http.StatusInternalServerError, paradigm.HttpResponse{
 						Message: "任务持久化失败",
@@ -811,6 +857,21 @@ func (e *HttpEngine) GetHttpService(service HttpServiceEnum) (*HttpService, erro
 			Url:     "/dashboard/platform_task/download",
 			Method:  "GET",
 			Handler: e.HandlePlatformTaskDownload,
+		}
+		return &httpService, nil
+	case MODEL_CONFIGS:
+		httpService := HttpService{
+			Url:    "/models",
+			Method: "GET",
+			Handler: func(c *gin.Context) {
+				c.JSON(http.StatusOK, paradigm.HttpResponse{
+					Message: "Query Model Configs Successfully",
+					Code:    "OK",
+					Data: map[string]interface{}{
+						"models": paradigm.GetAllModelConfigs(),
+					},
+				})
+			},
 		}
 		return &httpService, nil
 	default:

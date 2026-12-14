@@ -134,7 +134,7 @@ func (e *HttpEngine) queryAnalyticsByTaskID(taskID string, analType paradigm.Ana
 	subTasks := make([]*paradigm.Task, 0, len(platformTask.SubTasks))
 	for i := range platformTask.SubTasks {
 		task := platformTask.SubTasks[i]
-		if task.Model != paradigm.ABM_V2 {
+		if !paradigm.IsPlatformSimModel(task.Model) {
 			continue
 		}
 		subTasks = append(subTasks, &task)
@@ -244,7 +244,7 @@ func (e *HttpEngine) resolveTaskByPlatformTaskAndStock(taskID, stockID string) (
 
 	for i := range platformTask.SubTasks {
 		task := platformTask.SubTasks[i]
-		if task.Model != paradigm.ABM_V2 {
+		if !paradigm.IsPlatformSimModel(task.Model) {
 			continue
 		}
 		if abm.MatchTaskStock(&task, stockID) {

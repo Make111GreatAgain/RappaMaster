@@ -26,6 +26,20 @@ if [ ! -d $OUTPUT_PATH ]; then
 fi
 # 获取目录下的JSON配置文件,并写入到 config.json 文件中
 config_path="$OUTPUT_PATH/config.json"
+existing_models_backup=$(mktemp)
+if [ -f "$config_path" ] && command -v python3 >/dev/null 2>&1; then
+    python3 -c "
+import json, sys
+try:
+    with open(sys.argv[1], 'r', encoding='utf-8') as f:
+        data = json.load(f)
+    if isinstance(data.get('Models'), list):
+        with open(sys.argv[2], 'w', encoding='utf-8') as out:
+            json.dump(data['Models'], out, ensure_ascii=False, indent=2)
+except Exception:
+    pass
+" "$config_path" "$existing_models_backup"
+fi
 
 # 写入基础配置
 cat <<EOL >$config_path
@@ -92,3 +106,16 @@ cat<<EOL >>$config_path
   }
 }
 EOL
+
+if [ -s "$existing_models_backup" ] && command -v python3 >/dev/null 2>&1; then
+    python3 -c "
+import json, sys
+with open(sys.argv[1], 'r', encoding='utf-8') as f:
+    cfg = json.load(f)
+with open(sys.argv[2], 'r', encoding='utf-8') as mf:
+    cfg['Models'] = json.load(mf)
+with open(sys.argv[1], 'w', encoding='utf-8') as f:
+    json.dump(cfg, f, ensure_ascii=False, indent=2)
+" "$config_path" "$existing_models_backup"
+fi
+rm -f "$existing_models_backup"

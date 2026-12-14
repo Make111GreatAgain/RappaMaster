@@ -29,9 +29,9 @@ func (q *NodesStatusQuery) GenerateResponse(data interface{}) paradigm.Response 
 
 		// 写入分任务的合成数据
 		dataGroup := make(map[string]int32)
-		dataGroup["ABM"] = 0
-		dataGroup["BAED"] = 0
-		dataGroup["FINKAN"] = 0
+		for _, modelName := range paradigm.GetStatsModelNames() {
+			dataGroup[modelName] = 0
+		}
 		for key, value := range node.SynthData {
 			dataGroup[paradigm.ModelTypeToString(key)] += value
 		}
@@ -110,9 +110,9 @@ func (q *DateSynthDataQuery) GenerateResponse(data interface{}) paradigm.Respons
 	for _, record := range records {
 		dates = append(dates, paradigm.DateFormat(record.Date))
 		dataGroup := make(map[string]int32)
-		dataGroup["ABM"] = 0
-		dataGroup["BAED"] = 0
-		dataGroup["FINKAN"] = 0
+		for _, modelName := range paradigm.GetStatsModelNames() {
+			dataGroup[modelName] = 0
+		}
 		for key, value := range record.SynthData {
 			dataGroup[paradigm.ModelTypeToString(key)] += value
 		}

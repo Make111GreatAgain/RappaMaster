@@ -10,6 +10,13 @@ import (
 )
 
 func TestExecutionLogViewHidesInternalTaskFields(t *testing.T) {
+	if err := paradigm.RegisterModelConfigs([]paradigm.ModelConfig{
+		{ID: 4, Name: "ABM_V2", OutputType: "DATAFRAME", ScheduleMode: "single_node", IsPlatformSim: true},
+	}); err != nil {
+		t.Fatalf("register model configs: %v", err)
+	}
+	simModel := paradigm.NameToModelType("ABM_V2")
+
 	platformTaskID := "TSK-TEST"
 	view := HTTP.BuildExecutionLogView(&paradigm.PlatformTask{
 		ID:            platformTaskID,
@@ -24,7 +31,7 @@ func TestExecutionLogViewHidesInternalTaskFields(t *testing.T) {
 				Sign:  "SubTask-TSK-TEST-600000",
 				Name:  "浦发银行推演",
 				Slot:  1,
-				Model: paradigm.ABM_V2,
+				Model: simModel,
 				Params: map[string]interface{}{
 					"stockCode": "600000",
 					"abm": map[string]interface{}{

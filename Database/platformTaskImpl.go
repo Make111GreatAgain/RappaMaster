@@ -53,14 +53,18 @@ func (o DatabaseService) GetPlatformTaskByID(id string) (*paradigm.PlatformTask,
 }
 
 // GetLatestFinishedABMPlatformTask returns the newest completed platform task
-// that has at least one completed ABM_V2 stock subtask.
+// that has at least one completed platform-simulation stock subtask.
 func (o DatabaseService) GetLatestFinishedABMPlatformTask() (*paradigm.PlatformTask, error) {
+	simModels := paradigm.GetPlatformSimModelIDs()
+	if len(simModels) == 0 {
+		return nil, nil
+	}
 	var task paradigm.PlatformTask
 	err := o.db.Model(&paradigm.PlatformTask{}).
 		Joins("JOIN tasks ON tasks.platform_task_id = platform_tasks.id").
-		Where("platform_tasks.status = ? AND tasks.status = ? AND tasks.model = ?", "finished", paradigm.Finished, paradigm.ABM_V2).
+		Where("platform_tasks.status = ? AND tasks.status = ? AND tasks.model IN ?", "finished", paradigm.Finished, simModels).
 		Order("platform_tasks.completion_time DESC, platform_tasks.updated_at DESC, platform_tasks.created_at DESC").
-		Preload("SubTasks", "status = ? AND model = ?", paradigm.Finished, paradigm.ABM_V2).
+		Preload("SubTasks", "status = ? AND model IN ?", paradigm.Finished, simModels).
 		First(&task).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -146,11 +150,15 @@ func (o DatabaseService) GetNextPlatformTaskID() (string, error) {
 
 // GetFinishedTasks 获取所有已完成的任务，用于分析股票列表
 func (o DatabaseService) GetFinishedTasks() ([]*paradigm.Task, error) {
+	simModels := paradigm.GetPlatformSimModelIDs()
+	if len(simModels) == 0 {
+		return []*paradigm.Task{}, nil
+	}
 	var tasks []*paradigm.Task
 	// 这里只返回平台分析任务。
 	// 老的普通合成任务虽然也可能是 finished，但它们没有平台任务ID，也没有 stockCode/stockName，
 	// 不能混入 analyzed-stocks 的返回结果里。
-	err := o.db.Where("status = ? AND platform_task_id IS NOT NULL AND model = ?", paradigm.Finished, paradigm.ABM_V2).Find(&tasks).Error
+	err := o.db.Where("status = ? AND platform_task_id IS NOT NULL AND model IN ?", paradigm.Finished, simModels).Find(&tasks).Error
 	if err != nil {
 		return nil, err
 	}
@@ -167,8 +175,12 @@ type AnalyzedStockTask struct {
 }
 
 func analyzedStockTaskQuery(db *gorm.DB) *gorm.DB {
+	simModels := paradigm.GetPlatformSimModelIDs()
+	if len(simModels) == 0 {
+		return db.Table("tasks").Where("1 = 0")
+	}
 	return db.Table("tasks").
-		Where("tasks.status = ? AND tasks.platform_task_id IS NOT NULL AND tasks.model = ?", paradigm.Finished, paradigm.ABM_V2)
+		Where("tasks.status = ? AND tasks.platform_task_id IS NOT NULL AND tasks.model IN ?", paradigm.Finished, simModels)
 }
 
 func selectAnalyzedStockTasks(query *gorm.DB) *gorm.DB {

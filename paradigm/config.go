@@ -128,7 +128,8 @@ type BHLayer2NodeConfig struct {
 	AbmParameters         map[string]interface{} `json:"-"` // 不直接从 config.json 解析，从独立文件加载
 	ABMStockDataDir       string                 // ABM 真实股票输入数据目录
 	ABMStockParamDir      string                 // ABM 离线调参参数目录
-	ABMV2MaxConcurrency   int                    // ABM_V2 全局最大并发子任务数
+	ABMV2MaxConcurrency   int                    // 兼容旧配置：平台推演模型全局最大并发子任务数（优先使用 Models[*].maxConcurrency）
+	Models                []ModelConfig          // 全部支持的合成模型与数据集配置（必须由 config.json 提供）
 }
 
 // DefaultBHLayer2NodeConfig 定义默认的配置值
@@ -183,6 +184,7 @@ var DefaultBHLayer2NodeConfig = BHLayer2NodeConfig{
 	ABMStockDataDir:     "/root/rappa/stockdata",
 	ABMStockParamDir:    "/root/rappa/stockdata/params",
 	ABMV2MaxConcurrency: 4,
+	Models:              nil,
 }
 
 //var (
@@ -215,6 +217,14 @@ func LoadBHLayer2NodeConfig(path string) *BHLayer2NodeConfig {
 			// 文件打开失败时保留默认值
 			println("Failed to open config file, using default values:", err.Error())
 		}
+	}
+
+	// 注册 config.json 中配置的全部模型（不保留任何硬编码默认模型常量）
+	if len(config.Models) == 0 {
+		println("Warning: no Models configured in config.json; please configure \"Models\" before creating tasks.")
+	}
+	if err := RegisterModelConfigs(config.Models); err != nil {
+		println("Failed to register Models from config file:", err.Error())
 	}
 
 	// 加载默认 ABM 参数

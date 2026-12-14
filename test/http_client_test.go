@@ -50,7 +50,7 @@ func TestHttpClient(t *testing.T) {
 func createTask() {
 	// 请求体数据
 	requestData := paradigm.Task{
-		Model: paradigm.ABM,
+		Model: paradigm.SupportModelType(3),
 		Params: map[string]interface{}{
 			"param1": "value1",
 			"param2": "value2",

@@ -37,7 +37,7 @@ type Task struct {
 	Name string `gorm:"type:varchar(256)"`
 	// TODO 这里我改成指定slot的大小
 	Slot           int32                  `gorm:"type:int;not null"`
-	Model          SupportModelType       `gorm:"type:tinyint;not null;comment:支持的模型类型（必填，0=CTGAN, 1=BAED, 2=FINKAN, 3=ABM, 4=ABM_V2）"`
+	Model          SupportModelType       `gorm:"type:tinyint;not null;comment:支持的模型类型ID（由 config.json Models 配置映射）"`
 	Params         map[string]interface{} `gorm:"type:json;serializer:json"`
 	Size           int32                  `gorm:"type:int;not null;default:0;comment:总数据处理量（必填，默认0）"`
 	Process        int32                  `gorm:"type:int;not null;default:0;comment:已完成数据量（必填，默认0）"`
@@ -205,28 +205,23 @@ func (t *Task) SetCollector(c RappaCollector) {
 	t.Collector = c
 }
 func (t *Task) GetDataset() string {
-	if dataset, exist := t.Params["dataset"]; exist {
-		return dataset.(string)
-	} else {
-		Error(ValueError, "Dataset is not given in params")
-		return ""
+	if t.Params != nil {
+		if dataset, exist := t.Params["dataset"]; exist && dataset != nil {
+			if ds, ok := dataset.(string); ok && strings.TrimSpace(ds) != "" {
+				return ds
+			}
+		}
 	}
+	if def := GetDefaultDataset(t.Model); def != "" {
+		return def
+	}
+	Error(ValueError, "Dataset is not given in params")
+	return ""
 }
 func NewTask(sign string, name string, model SupportModelType, slotSize int32, params map[string]interface{}, total int32, isReliable bool) *Task {
-	outputType := DATAFRAME
-	switch model {
-	case CTGAN:
-		outputType = DATAFRAME
-	case BAED:
-		outputType = NETWORK
-	case FINKAN:
-		outputType = DATAFRAME
-	case ABM:
-		outputType = DATAFRAME
-	case ABM_V2:
-		outputType = DATAFRAME
-	default:
-		e := Error(RuntimeError, "Unsupported Model Type!!!")
+	outputType, err := GetModelOutputType(model)
+	if err != nil {
+		e := Error(RuntimeError, fmt.Sprintf("Unsupported Model Type (%d): %v", int(model), err))
 		panic(e.Error())
 	}
 	return &Task{

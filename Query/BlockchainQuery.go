@@ -77,9 +77,9 @@ func (q *BlockchainLatestInfoQuery) GenerateResponse(data interface{}) paradigm.
 	response["LatestTx"] = lt
 
 	dataGroup := make(map[string]int32)
-	dataGroup["ABM"] = 0
-	dataGroup["BAED"] = 0
-	dataGroup["FINKAN"] = 0
+	for _, modelName := range paradigm.GetStatsModelNames() {
+		dataGroup[modelName] = 0
+	}
 	for key, value := range info.SynthData {
 		dataGroup[paradigm.ModelTypeToString(key)] += value
 	}

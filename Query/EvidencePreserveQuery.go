@@ -210,9 +210,9 @@ func (q *BasicEvidencePreserveEpochQuery) GenerateResponse(data interface{}) par
 	info["nbJustified"] = nbJustified
 	info["nbFinalized"] = NbFinalized
 	epochProcess := make(map[string]int32)
-	epochProcess["ABM"] = 0
-	epochProcess["BAED"] = 0
-	epochProcess["FINKAN"] = 0
+	for _, modelName := range paradigm.GetStatsModelNames() {
+		epochProcess[modelName] = 0
+	}
 	for modelType, process := range epoch.Process {
 		epochProcess[paradigm.ModelTypeToString(modelType)] = process
 	}

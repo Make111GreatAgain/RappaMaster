@@ -7,14 +7,26 @@ import (
 	"time"
 )
 
+func registerMarketTaskTestModels(t *testing.T) (paradigm.SupportModelType, paradigm.SupportModelType) {
+	t.Helper()
+	if err := paradigm.RegisterModelConfigs([]paradigm.ModelConfig{
+		{ID: 0, Name: "TABULAR_TEST", OutputType: "DATAFRAME", IsPlatformSim: false},
+		{ID: 4, Name: "SIM_TEST", OutputType: "DATAFRAME", ScheduleMode: "single_node", IsPlatformSim: true},
+	}); err != nil {
+		t.Fatalf("register test models: %v", err)
+	}
+	return paradigm.NameToModelType("SIM_TEST"), paradigm.NameToModelType("TABULAR_TEST")
+}
+
 func TestBuildLatestMarketTaskResponsePrefersDefaultStock(t *testing.T) {
+	simModel, _ := registerMarketTaskTestModels(t)
 	platformTaskID := "TSK-NEWEST"
 	view := HTTP.BuildLatestMarketTaskResponse(&paradigm.PlatformTask{
 		ID:       platformTaskID,
 		TaskName: "平台任务申报",
 		SubTasks: []paradigm.Task{
-			newLatestMarketSubTask(platformTaskID, "600016", "民生银行", paradigm.Finished, paradigm.ABM_V2),
-			newLatestMarketSubTask(platformTaskID, "600000", "浦发银行", paradigm.Finished, paradigm.ABM_V2),
+			newLatestMarketSubTask(platformTaskID, "600016", "民生银行", paradigm.Finished, simModel),
+			newLatestMarketSubTask(platformTaskID, "600000", "浦发银行", paradigm.Finished, simModel),
 		},
 	})
 
@@ -36,13 +48,14 @@ func TestBuildLatestMarketTaskResponsePrefersDefaultStock(t *testing.T) {
 }
 
 func TestBuildLatestMarketTaskResponseFallsBackToStockCodeOrder(t *testing.T) {
+	simModel, _ := registerMarketTaskTestModels(t)
 	platformTaskID := "TSK-NO-DEFAULT"
 	view := HTTP.BuildLatestMarketTaskResponse(&paradigm.PlatformTask{
 		ID:       platformTaskID,
 		TaskName: "平台任务申报",
 		SubTasks: []paradigm.Task{
-			newLatestMarketSubTask(platformTaskID, "600019", "宝钢股份", paradigm.Finished, paradigm.ABM_V2),
-			newLatestMarketSubTask(platformTaskID, "600016", "民生银行", paradigm.Finished, paradigm.ABM_V2),
+			newLatestMarketSubTask(platformTaskID, "600019", "宝钢股份", paradigm.Finished, simModel),
+			newLatestMarketSubTask(platformTaskID, "600016", "民生银行", paradigm.Finished, simModel),
 		},
 	})
 
@@ -55,13 +68,14 @@ func TestBuildLatestMarketTaskResponseFallsBackToStockCodeOrder(t *testing.T) {
 }
 
 func TestBuildLatestMarketTaskResponseIgnoresInvalidSubTasks(t *testing.T) {
+	simModel, otherModel := registerMarketTaskTestModels(t)
 	platformTaskID := "TSK-MIXED"
 	view := HTTP.BuildLatestMarketTaskResponse(&paradigm.PlatformTask{
 		ID: platformTaskID,
 		SubTasks: []paradigm.Task{
-			newLatestMarketSubTask(platformTaskID, "600000", "浦发银行", paradigm.Processing, paradigm.ABM_V2),
-			newLatestMarketSubTask(platformTaskID, "000001", "平安银行", paradigm.Finished, paradigm.CTGAN),
-			newLatestMarketSubTask(platformTaskID, "999999", "测试股票", paradigm.Finished, paradigm.ABM_V2),
+			newLatestMarketSubTask(platformTaskID, "600000", "浦发银行", paradigm.Processing, simModel),
+			newLatestMarketSubTask(platformTaskID, "000001", "平安银行", paradigm.Finished, otherModel),
+			newLatestMarketSubTask(platformTaskID, "999999", "测试股票", paradigm.Finished, simModel),
 		},
 	})
 
@@ -69,7 +83,7 @@ func TestBuildLatestMarketTaskResponseIgnoresInvalidSubTasks(t *testing.T) {
 		t.Fatal("expected latest market task response")
 	}
 	if view["stockCode"] != "999999" {
-		t.Fatalf("expected only valid completed ABM_V2 stock, got %#v", view)
+		t.Fatalf("expected only valid completed platform sim stock, got %#v", view)
 	}
 	if view["taskName"] != "测试股票 风险监测" {
 		t.Fatalf("expected fallback task name, got %#v", view["taskName"])
@@ -77,11 +91,12 @@ func TestBuildLatestMarketTaskResponseIgnoresInvalidSubTasks(t *testing.T) {
 }
 
 func TestBuildLatestMarketTaskResponseReturnsNilWithoutValidStock(t *testing.T) {
+	simModel, _ := registerMarketTaskTestModels(t)
 	platformTaskID := "TSK-EMPTY"
 	view := HTTP.BuildLatestMarketTaskResponse(&paradigm.PlatformTask{
 		ID: platformTaskID,
 		SubTasks: []paradigm.Task{
-			newLatestMarketSubTask(platformTaskID, "600000", "浦发银行", paradigm.Processing, paradigm.ABM_V2),
+			newLatestMarketSubTask(platformTaskID, "600000", "浦发银行", paradigm.Processing, simModel),
 		},
 	})
 

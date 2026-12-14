@@ -63,13 +63,13 @@ func (s *Scheduler) process(task paradigm.UnprocessedTask) {
 	var nodeIDs []int32
 	var scheduleSizes []int32
 
-	if task.Model == paradigm.ABM_V2 {
+	if paradigm.IsSingleNodeModel(task.Model) {
 		if nodeID, ok := utils.ExtractAssignedNodeID(task.Params); ok {
 			nodeIDs = []int32{nodeID}
 			scheduleSizes = []int32{1}
 		} else {
 			for {
-				adviceRequest := paradigm.NewModelAdviceRequest(1, 1, paradigm.ABM_V2)
+				adviceRequest := paradigm.NewModelAdviceRequest(1, 1, task.Model)
 				s.channel.MonitorAdviceChannel <- adviceRequest
 				resp := adviceRequest.ReceiveResponse()
 				if len(resp.NodeIDs) > 0 {
@@ -77,12 +77,12 @@ func (s *Scheduler) process(task paradigm.UnprocessedTask) {
 					scheduleSizes = []int32{1}
 					break
 				}
-				paradigm.Print("SCHEDULE", fmt.Sprintf("No idle node for ABM_V2 task %s, wait and retry", task.TaskID))
+				paradigm.Print("SCHEDULE", fmt.Sprintf("No idle node for single-node task %s (model=%s), wait and retry", task.TaskID, paradigm.ModelTypeToString(task.Model)))
 				time.Sleep(5 * time.Second)
 			}
 		}
 	} else {
-		adviceRequest := paradigm.NewAdviceRequest(task.Size, task.SlotSize)
+		adviceRequest := paradigm.NewModelAdviceRequest(task.Size, task.SlotSize, task.Model)
 		s.channel.MonitorAdviceChannel <- adviceRequest
 		resp := adviceRequest.ReceiveResponse()
 		if len(resp.ScheduleSize) != len(resp.NodeIDs) {

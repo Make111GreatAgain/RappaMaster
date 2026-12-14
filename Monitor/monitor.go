@@ -12,7 +12,7 @@ type Monitor struct {
 	channel           *paradigm.RappaChannel
 	nodeStatus        []*paradigm.NodeStatus
 	reservedLoads     map[int32]int
-	reservedABMV2     int
+	reservedByModel   map[paradigm.SupportModelType]int
 	pendingSlotModels map[paradigm.SlotHash]paradigm.SupportModelType
 	mu                sync.Mutex
 }
@@ -48,8 +48,8 @@ func (m *Monitor) processOracleInfo() {
 				if m.reservedLoads[int32(nodeID)] > 0 {
 					m.reservedLoads[int32(nodeID)]--
 				}
-				if schedule.Model == paradigm.ABM_V2 && m.reservedABMV2 > 0 {
-					m.reservedABMV2--
+				if m.reservedByModel[schedule.Model] > 0 {
+					m.reservedByModel[schedule.Model]--
 				}
 				//paradigm.Log("INFO", fmt.Sprintf("Monitor Update Node %d Status, New Pending Slot: %s", nodeID, slot.SlotID))
 
@@ -96,7 +96,8 @@ func (m *Monitor) processQuery() {
 func (m *Monitor) advice(request *paradigm.AdviceRequest) {
 	if request.Size <= request.SlotSize {
 		m.mu.Lock()
-		if request.Model == paradigm.ABM_V2 && m.abmV2ActiveLocked() >= m.abmV2MaxConcurrency() {
+		maxConc := m.modelMaxConcurrency(request.Model)
+		if maxConc > 0 && m.modelActiveLocked(request.Model) >= maxConc {
 			m.mu.Unlock()
 			response := paradigm.NewAdviceResponse([]int32{}, []int32{})
 			request.SendResponse(*response)
@@ -105,8 +106,8 @@ func (m *Monitor) advice(request *paradigm.AdviceRequest) {
 		nodeID, load := m.selectLeastLoadedNodeAndLoadWithReservationsLocked(m.reservedLoads)
 		if nodeID >= 0 && load == 0 {
 			m.reservedLoads[nodeID]++
-			if request.Model == paradigm.ABM_V2 {
-				m.reservedABMV2++
+			if maxConc > 0 {
+				m.reservedByModel[request.Model]++
 			}
 		}
 		m.mu.Unlock()
@@ -144,17 +145,20 @@ func (m *Monitor) advice(request *paradigm.AdviceRequest) {
 	request.SendResponse(*response)
 }
 
-func (m *Monitor) abmV2MaxConcurrency() int {
-	if m.channel == nil || m.channel.Config == nil || m.channel.Config.ABMV2MaxConcurrency <= 0 {
-		return 4
+func (m *Monitor) modelMaxConcurrency(model paradigm.SupportModelType) int {
+	if limit := paradigm.GetModelMaxConcurrency(model); limit > 0 {
+		return limit
 	}
-	return m.channel.Config.ABMV2MaxConcurrency
+	if paradigm.IsPlatformSimModel(model) && m.channel != nil && m.channel.Config != nil && m.channel.Config.ABMV2MaxConcurrency > 0 {
+		return m.channel.Config.ABMV2MaxConcurrency
+	}
+	return 0
 }
 
-func (m *Monitor) abmV2ActiveLocked() int {
-	active := m.reservedABMV2
+func (m *Monitor) modelActiveLocked(target paradigm.SupportModelType) int {
+	active := m.reservedByModel[target]
 	for _, model := range m.pendingSlotModels {
-		if model == paradigm.ABM_V2 {
+		if model == target {
 			active++
 		}
 	}
@@ -255,6 +259,7 @@ func NewMonitor(channel *paradigm.RappaChannel) *Monitor {
 		channel:           channel,
 		nodeStatus:        nodeStatus,
 		reservedLoads:     make(map[int32]int),
+		reservedByModel:   make(map[paradigm.SupportModelType]int),
 		pendingSlotModels: make(map[paradigm.SlotHash]paradigm.SupportModelType),
 	}
 

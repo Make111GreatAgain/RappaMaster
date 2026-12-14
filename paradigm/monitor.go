@@ -158,7 +158,7 @@ func NewAdviceRequest(size int32, slotSize int32) *AdviceRequest {
 	return &AdviceRequest{
 		SlotSize: slotSize,
 		Size:     size,
-		Model:    CTGAN,
+		Model:    UnknownModelType,
 		response: make(chan AdviceResponse, 1),
 	}
 }

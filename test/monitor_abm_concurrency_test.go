@@ -7,21 +7,34 @@ import (
 )
 
 func TestMonitorAdviceLimitsABMV2Concurrency(t *testing.T) {
+	if err := paradigm.RegisterModelConfigs([]paradigm.ModelConfig{
+		{
+			ID:             4,
+			Name:           "SIM_MODEL",
+			OutputType:     "DATAFRAME",
+			ScheduleMode:   "single_node",
+			MaxConcurrency: 2,
+			IsPlatformSim:  true,
+		},
+	}); err != nil {
+		t.Fatalf("register model configs: %v", err)
+	}
+	simModel := paradigm.NameToModelType("SIM_MODEL")
+
 	channel := newMonitorTestChannel()
-	channel.Config.ABMV2MaxConcurrency = 2
 	monitor := Monitor.NewMonitor(channel)
 	monitor.Start()
 
 	for i := 0; i < 2; i++ {
-		resp := requestMonitorAdvice(channel, paradigm.NewModelAdviceRequest(1, 1, paradigm.ABM_V2))
+		resp := requestMonitorAdvice(channel, paradigm.NewModelAdviceRequest(1, 1, simModel))
 		if len(resp.NodeIDs) != 1 || len(resp.ScheduleSize) != 1 {
-			t.Fatalf("ABM_V2 advice %d should return one node, got %#v", i, resp)
+			t.Fatalf("single-node advice %d should return one node, got %#v", i, resp)
 		}
 	}
 
-	resp := requestMonitorAdvice(channel, paradigm.NewModelAdviceRequest(1, 1, paradigm.ABM_V2))
+	resp := requestMonitorAdvice(channel, paradigm.NewModelAdviceRequest(1, 1, simModel))
 	if len(resp.NodeIDs) != 0 || len(resp.ScheduleSize) != 0 {
-		t.Fatalf("expected no advice after ABM_V2 concurrency cap is reached, got %#v", resp)
+		t.Fatalf("expected no advice after model concurrency cap is reached, got %#v", resp)
 	}
 }
 
