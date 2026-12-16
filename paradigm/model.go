@@ -48,10 +48,10 @@ type ModelConfig struct {
 	TaskExpireSeconds int                    `json:"taskExpireSeconds,omitempty"`
 	ScheduleMode      string                 `json:"scheduleMode,omitempty"`
 	MaxConcurrency    int                    `json:"maxConcurrency,omitempty"`
-	IsPlatformSim     bool                   `json:"isPlatformSim,omitempty"`
+	IsPlatformSim     bool                   `json:"isPlatformSim"`
 	BytesPerRecord    int                    `json:"bytesPerRecord,omitempty"`
-	ShowInStats       bool                   `json:"showInStats,omitempty"`
-	ShowInCreate      bool                   `json:"showInCreate,omitempty"`
+	ShowInStats       bool                   `json:"showInStats"`
+	ShowInCreate      bool                   `json:"showInCreate"`
 	Datasets          []DatasetOption        `json:"datasets,omitempty"`
 	DefaultParams     map[string]interface{} `json:"defaultParams,omitempty"`
 	ParamSpecs        []ParamSpec            `json:"paramSpecs,omitempty"`

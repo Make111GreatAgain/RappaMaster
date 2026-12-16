@@ -6,10 +6,12 @@ import (
 	"BHLayer2Node/Network/HTTP/abm"
 	"BHLayer2Node/Query"
 	"BHLayer2Node/paradigm"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -58,9 +60,23 @@ const (
 func (e *HttpEngine) SupportUrl() []HttpServiceEnum {
 	return []HttpServiceEnum{INIT_TASK, ORACLE_QUERY, BLOCKCHAIN_QUERY, DATASYNTH_QUERY, COLLECT_TASK, UPLOAD_TASK, EXECUTION_LOG, EXECUTION_LOG_TASK, CREATE_SIM_TASK, ANALYZED_STOCKS, LATEST_MARKET_TASK, DEFAULT_MARKET_TASK, ABM_PARAMETERS, ORDER_DYNAMICS, PRICE_SYNTH_DOWNLOAD, PRICE_SYNTH, CRASH_RISK, INVESTOR_COMP, PERF_COMPARISON, PLATFORM_TASK_DOWNLOAD, ABM_PARAMETERS_REFRESH, MODEL_CONFIGS}
 }
+func writeJSON(c *gin.Context, status int, payload interface{}) {
+	body, err := json.Marshal(payload)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, paradigm.HttpResponse{
+			Message: err.Error(),
+			Code:    "ERROR",
+			Data:    nil,
+		})
+		return
+	}
+	c.Header("Content-Length", strconv.Itoa(len(body)))
+	c.Data(status, "application/json; charset=utf-8", body)
+}
+
 func (e *HttpEngine) HandleGET(c *gin.Context) {
 	if strings.EqualFold(strings.TrimSpace(c.Query("query")), "ModelConfigQuery") {
-		c.JSON(http.StatusOK, paradigm.HttpResponse{
+		writeJSON(c, http.StatusOK, paradigm.HttpResponse{
 			Message: "Query Model Configs Successfully",
 			Code:    "OK",
 			Data: map[string]interface{}{
@@ -78,7 +94,7 @@ func (e *HttpEngine) HandleGET(c *gin.Context) {
 		r := query.ReceiveResponse() // 这里会阻塞
 
 		if r.Error() != "" {
-			c.JSON(http.StatusInternalServerError, paradigm.HttpResponse{
+			writeJSON(c, http.StatusInternalServerError, paradigm.HttpResponse{
 				Message: r.Error(),
 				Code:    "ERROR",
 				Data:    r.ToHttpJson(),
@@ -91,10 +107,10 @@ func (e *HttpEngine) HandleGET(c *gin.Context) {
 			Code:    "OK",
 			Data:    r.ToHttpJson(),
 		}
-		c.JSON(http.StatusOK, response)
+		writeJSON(c, http.StatusOK, response)
 		//fmt.Println(r.ToHttpJson(), r.Error())
 	} else {
-		c.JSON(http.StatusBadRequest, paradigm.HttpResponse{
+		writeJSON(c, http.StatusBadRequest, paradigm.HttpResponse{
 			Message: "Invalid Request data",
 			Code:    "ERROR",
 			Data:    nil,
@@ -154,18 +170,48 @@ func (e *HttpEngine) HandleDownload(c *gin.Context) {
 		fileJson := r.ToHttpJson()
 		reader := fileJson["fileReader"].(*io.PipeReader) // 这里改成流式reader
 		filename := fileJson["filename"].(string)
-		// 将 byte 数组转换为 Reader
-		//reader := bytes.NewReader(data)
-		// 设置响应头
-		c.Header("Content-Type", "application/octet-stream")
+		defer reader.Close()
+
+		// 先落盘到临时文件以获得精确 Content-Length，避免经 Java 反向代理时触发 chunked 编码冲突
+		tmpFile, err := os.CreateTemp("", "rappa-collect-*")
+		if err != nil {
+			writeJSON(c, http.StatusInternalServerError, paradigm.HttpResponse{
+				Message: "Failed to prepare download buffer: " + err.Error(),
+				Code:    "ERROR",
+				Data:    nil,
+			})
+			return
+		}
+		tmpPath := tmpFile.Name()
+		defer os.Remove(tmpPath)
+		defer tmpFile.Close()
+
+		written, err := io.Copy(tmpFile, reader)
+		if err != nil {
+			writeJSON(c, http.StatusInternalServerError, paradigm.HttpResponse{
+				Message: "Failed to collect task data: " + err.Error(),
+				Code:    "ERROR",
+				Data:    nil,
+			})
+			return
+		}
+		if _, err := tmpFile.Seek(0, io.SeekStart); err != nil {
+			writeJSON(c, http.StatusInternalServerError, paradigm.HttpResponse{
+				Message: "Failed to seek download buffer: " + err.Error(),
+				Code:    "ERROR",
+				Data:    nil,
+			})
+			return
+		}
+
 		c.Header("Content-Disposition", fmt.Sprintf("attachment; filename=%s", filename))
-		// 流式传输数据
+		c.Header("Content-Length", strconv.FormatInt(written, 10))
 		c.DataFromReader(
 			http.StatusOK,
-			-1, // 内容长度未知，使用 -1
+			written,
 			"application/octet-stream",
-			reader, // 流传输
-			nil,    // 可选的额外 headers
+			tmpFile,
+			nil,
 		)
 	} else {
 		c.JSON(http.StatusBadRequest, paradigm.HttpResponse{
@@ -864,7 +910,7 @@ func (e *HttpEngine) GetHttpService(service HttpServiceEnum) (*HttpService, erro
 			Url:    "/models",
 			Method: "GET",
 			Handler: func(c *gin.Context) {
-				c.JSON(http.StatusOK, paradigm.HttpResponse{
+				writeJSON(c, http.StatusOK, paradigm.HttpResponse{
 					Message: "Query Model Configs Successfully",
 					Code:    "OK",
 					Data: map[string]interface{}{
